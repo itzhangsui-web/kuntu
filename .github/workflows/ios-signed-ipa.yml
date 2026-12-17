@@ -1,0 +1,126 @@
+name: Build signed iOS IPA
+
+# 适用于已付费的 Apple Developer Program 账号（¥688/年）。
+# 通过 GitHub Secrets 导入分发证书与描述文件，产出已签名 IPA：
+#   method=app-store → 可直接上传 App Store Connect / TestFlight
+#   method=ad-hoc     → 可装到描述文件里登记的设备，无需 7 天重签
+# 不配置任何 Secret 时请使用 ios-unsigned-ipa.yml（Sideloadly 路径）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: 导出方式
+        required: true
+        default: app-store
+        type: choice
+        options:
+          - app-store
+          - ad-hoc
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-signed-ipa
+  cancel-in-progress: true
+
+jobs:
+  build-signed-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    env:
+      KEYCHAIN_PASSWORD: ci-temp-keychain
+      METHOD: ${{ inputs.export_method }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      - name: Enable Swift Package Manager
+        run: flutter config --enable-swift-package-manager
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      # ---------- 导入签名材料 ----------
+      - name: Import certificate and provisioning profile
+        env:
+          CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERT_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          [ -n "$CERT_P12_BASE64" ] || { echo "缺少 APPLE_CERT_P12_BASE64"; exit 1; }
+          [ -n "$PROFILE_BASE64" ] || { echo "缺少 APPLE_PROVISIONING_PROFILE_BASE64"; exit 1; }
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+
+          echo "$CERT_P12_BASE64" | base64 --decode > cert.p12
+          security import cert.p12 -k build.keychain \
+            -P "${CERT_PASSWORD:-}" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" build.keychain >/dev/null
+          security list-keychains -d user -s build.keychain $(security list-keychains -d user | tr -d '"')
+
+          echo "$PROFILE_BASE64" | base64 --decode > profile.mobileprovision
+          security cms -D -i profile.mobileprovision > profile.plist
+          UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" profile.plist)
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" profile.plist)
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+
+          echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+          echo "已导入描述文件: $PROFILE_NAME ($UUID)"
+
+      - name: Render ExportOptions.plist
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          BUNDLE_ID="${BUNDLE_ID:-com.xiutu.studio.photoEditor}"
+          cp "ios/ExportOptions-${METHOD}.plist" ios/ExportOptions.plist
+          sed -i '' \
+            -e "s|TEAM_ID_PLACEHOLDER|${TEAM_ID}|g" \
+            -e "s|BUNDLE_ID_PLACEHOLDER|${BUNDLE_ID}|g" \
+            -e "s|PROFILE_NAME_PLACEHOLDER|${PROFILE_NAME}|g" \
+            ios/ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Print" ios/ExportOptions.plist
+
+      # ---------- 构建并导出 ----------
+      - name: Build signed IPA
+        run: |
+          flutter build ipa --release \
+            --export-options-plist=ios/ExportOptions.plist \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="${PROFILE_NAME}"
+
+      - name: Verify IPA
+        run: |
+          ls -lh build/ios/ipa/*.ipa
+          unzip -l build/ios/ipa/*.ipa | grep -q "Payload/Runner.app/Runner" \
+            && echo "IPA 结构正常"
+
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: photo-editor-signed-ipa-${{ inputs.export_method }}
+          path: build/ios/ipa/*.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Cleanup keychain
+        if: always()
+        run: security delete-keychain build.keychain 2>/dev/null || true

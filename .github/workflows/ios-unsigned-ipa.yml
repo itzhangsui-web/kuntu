@@ -1,0 +1,70 @@
+name: Build unsigned iOS IPA
+
+# 在 GitHub 的 macOS runner 上编译出未签名 IPA，
+# 下载后交给 Sideloadly 用你自己的 Apple ID 签名并安装到 iPhone。
+# 无需 Mac、无需 Apple 开发者账号、无需证书或描述文件。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-ipa
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      # google_mlkit_face_detection 1.0.3 通过 Swift Package Manager 引入
+      # (ios/google_mlkit_face_detection/Package.swift)，必须开启 SPM。
+      - name: Enable Swift Package Manager
+        run: flutter config --enable-swift-package-manager
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          flutter --version
+          flutter doctor -v
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze and test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build unsigned iOS app
+        run: flutter build ios --release --no-codesign
+
+      # 确认真机 arm64 架构，避免误拿到模拟器产物
+      - name: Verify arm64
+        run: xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
+
+      - name: Package unsigned IPA
+        run: bash scripts/package_unsigned_ipa.sh
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: photo-editor-unsigned-ipa
+          path: build/ios/ipa/*.ipa
+          retention-days: 14
+          if-no-files-found: error
