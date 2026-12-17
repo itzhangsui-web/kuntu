@@ -7,12 +7,14 @@ import '../widgets/panels/beauty_panel.dart';
 import '../widgets/panels/crop_panel.dart';
 import '../widgets/panels/erase_panel.dart';
 import '../widgets/panels/filter_panel.dart';
+import '../widgets/panels/id_photo_panel.dart';
 import '../widgets/panels/sticker_panel.dart';
 import '../widgets/panels/text_panel.dart';
 import '../widgets/photo_canvas.dart';
 
 const List<Map<String, String>> kTools = [
   {'id': 'beauty', 'label': '人像'},
+  {'id': 'idphoto', 'label': '证件照'},
   {'id': 'filter', 'label': '滤镜'},
   {'id': 'adjust', 'label': '调节'},
   {'id': 'crop', 'label': '裁剪'},
@@ -36,6 +38,8 @@ class _EditorScreenState extends State<EditorScreen> {
     switch (id) {
       case 'beauty':
         return Icons.face;
+      case 'idphoto':
+        return Icons.portrait;
       case 'filter':
         return Icons.auto_awesome;
       case 'adjust':
@@ -57,6 +61,8 @@ class _EditorScreenState extends State<EditorScreen> {
     switch (id) {
       case 'beauty':
         return const BeautyPanel();
+      case 'idphoto':
+        return const IdPhotoPanel();
       case 'filter':
         return const FilterPanel();
       case 'adjust':

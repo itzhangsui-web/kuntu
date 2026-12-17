@@ -63,6 +63,7 @@ class BeautyParams {
   final double ruddy; // 红润
   final double thinFace; // 瘦脸
   final double eyeEnlarge; // 大眼
+  final double noseSlim; // 瘦鼻
 
   const BeautyParams({
     this.smooth = 0,
@@ -70,6 +71,7 @@ class BeautyParams {
     this.ruddy = 0,
     this.thinFace = 0,
     this.eyeEnlarge = 0,
+    this.noseSlim = 0,
   });
 
   BeautyParams copyWith({
@@ -78,6 +80,7 @@ class BeautyParams {
     double? ruddy,
     double? thinFace,
     double? eyeEnlarge,
+    double? noseSlim,
   }) {
     return BeautyParams(
       smooth: smooth ?? this.smooth,
@@ -85,11 +88,17 @@ class BeautyParams {
       ruddy: ruddy ?? this.ruddy,
       thinFace: thinFace ?? this.thinFace,
       eyeEnlarge: eyeEnlarge ?? this.eyeEnlarge,
+      noseSlim: noseSlim ?? this.noseSlim,
     );
   }
 
   bool get isDefault =>
-      smooth == 0 && whiten == 0 && ruddy == 0 && thinFace == 0 && eyeEnlarge == 0;
+      smooth == 0 &&
+      whiten == 0 &&
+      ruddy == 0 &&
+      thinFace == 0 &&
+      eyeEnlarge == 0 &&
+      noseSlim == 0;
 }
 
 /// 人脸关键点（相对原图像素坐标）。
@@ -264,6 +273,82 @@ class ImageEngine {
     final radius = face.width * 0.26;
     _radialExpand(src, face.leftEye!, radius, amount);
     _radialExpand(src, face.rightEye!, radius, amount);
+  }
+
+  /// 瘦鼻：把鼻翼向中线收紧。
+  static void slimNose(img.Image src, FacePoints face, double strength) {
+    if (strength <= 0 || face.nose == null) return;
+    final amount = strength / 100 * 0.30;
+    final radius = face.width * 0.17;
+    final nose = face.nose!;
+    final snapshot = img.Image.from(src);
+    final w = src.width;
+    final h = src.height;
+    final x0 = (nose.x - radius).round().clamp(0, w - 1);
+    final x1 = (nose.x + radius).round().clamp(0, w - 1);
+    final y0 = (nose.y - radius).round().clamp(0, h - 1);
+    final y1 = (nose.y + radius).round().clamp(0, h - 1);
+    for (int y = y0; y <= y1; y++) {
+      for (int x = x0; x <= x1; x++) {
+        final dx = x - nose.x;
+        final dy = y - nose.y;
+        final d = math.sqrt(dx * dx + dy * dy);
+        if (d >= radius) continue;
+        final falloff = math.pow(1 - d / radius, 2).toDouble();
+        // 采样点向鼻子中线靠拢 → 鼻翼视觉收窄
+        final sx = (x + (nose.x - x) * amount * 0.55 * falloff).round().clamp(0, w - 1);
+        final sy = (y + (nose.y - y) * amount * 0.15 * falloff).round().clamp(0, h - 1);
+        final out = src.getPixel(x, y);
+        final p = snapshot.getPixel(sx, sy);
+        out
+          ..r = p.r
+          ..g = p.g
+          ..b = p.b;
+      }
+    }
+  }
+
+  /// 增身高 / 长腿：保持上半身（头部）不变，把下半身纵向拉伸，
+  /// 输出图像高度随之增加，不裁掉脚部。amount 0..100（最高 +30% 高度）。
+  static img.Image stretchHeight(img.Image src, double amount, {FacePoints? face}) {
+    if (amount <= 0) return src;
+    final h = src.height;
+    final w = src.width;
+    final grow = amount / 100 * 0.30;
+    final newH = (h * (1 + grow)).round();
+    // 分界点：嘴巴以下开始拉伸（保护五官与头部比例）
+    double startY;
+    if (face?.mouth != null) {
+      startY = face!.mouth!.y + face.width * 0.55;
+    } else {
+      startY = h * 0.42;
+    }
+    if (startY < h * 0.22) startY = h * 0.22;
+    if (startY > h * 0.62) startY = h * 0.62;
+    final ratio = (h - startY) / (newH - startY);
+    final out = img.Image(width: w, height: newH);
+
+    for (int y = 0; y < newH; y++) {
+      double sy;
+      if (y < startY) {
+        sy = y.toDouble();
+      } else {
+        sy = startY + (y - startY) * ratio;
+      }
+      if (sy > h - 1) sy = (h - 1).toDouble();
+      final y0 = sy.floor();
+      final y1 = (y0 + 1).clamp(0, h - 1);
+      final fy = sy - y0;
+      for (int x = 0; x < w; x++) {
+        final p0 = src.getPixel(x, y0);
+        final p1 = src.getPixel(x, y1);
+        final r = p0.r * (1 - fy) + p1.r * fy;
+        final g = p0.g * (1 - fy) + p1.g * fy;
+        final b = p0.b * (1 - fy) + p1.b * fy;
+        out.setPixelRgb(x, y, r.round(), g.round(), b.round());
+      }
+    }
+    return out;
   }
 
   /// 局部网格内收：把靠近锚点的像素向 centerX 方向拉近。

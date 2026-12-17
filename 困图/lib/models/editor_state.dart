@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import '../core/face_detector.dart';
 import '../core/filter_presets.dart';
+import '../core/id_photo.dart';
 import '../core/image_engine.dart';
 import '../core/overlay_compositor.dart';
 
@@ -89,6 +90,10 @@ class EditorState extends ChangeNotifier {
   String _filterId = 'none';
   int _rotation = 0; // 0/90/180/270
   double _cropFactor = 1; // 裁剪缩放，1=不裁
+  double _stretch = 0; // 增身高/长腿 0..100
+  String? _idSpecId; // 证件照规格
+  String? _idBgId; // 证件照底色
+  bool _idLayout = false; // 导出时排版成 6 寸相纸
   final List<OverlayLayer> _layers = [];
   final List<math.Point<double>> _erasePoints = [];
 
@@ -107,6 +112,10 @@ class EditorState extends ChangeNotifier {
   BeautyParams get beauty => _beauty;
   String get filterId => _filterId;
   int get rotation => _rotation;
+  double get stretch => _stretch;
+  String? get idSpecId => _idSpecId;
+  String? get idBgId => _idBgId;
+  bool get idLayout => _idLayout;
   List<OverlayLayer> get layers => List.unmodifiable(_layers);
   List<math.Point<double>> get erasePoints => List.unmodifiable(_erasePoints);
   bool get busy => _busy;
@@ -143,6 +152,10 @@ class EditorState extends ChangeNotifier {
     _filterId = 'none';
     _rotation = 0;
     _cropFactor = 1;
+    _stretch = 0;
+    _idSpecId = null;
+    _idBgId = null;
+    _idLayout = false;
     _layers.clear();
     _erasePoints.clear();
     _undo.clear();
@@ -163,46 +176,36 @@ class EditorState extends ChangeNotifier {
 
   /// 参数变更前调用，保存快照以便撤销。
   void _pushUndo() {
-    _undo.add(_Snapshot(
-      adjust: _adjust,
-      beauty: _beauty,
-      filterId: _filterId,
-      rotation: _rotation,
-      cropFactor: _cropFactor,
-      layers: List<OverlayLayer>.from(_layers),
-      erasePoints: List<math.Point<double>>.from(_erasePoints),
-    ));
+    _undo.add(_snapshot());
     if (_undo.length > 40) _undo.removeAt(0);
     _redo.clear();
   }
 
   void undo() {
     if (_undo.isEmpty) return;
-    _redo.add(_Snapshot(
-      adjust: _adjust,
-      beauty: _beauty,
-      filterId: _filterId,
-      rotation: _rotation,
-      cropFactor: _cropFactor,
-      layers: List<OverlayLayer>.from(_layers),
-      erasePoints: List<math.Point<double>>.from(_erasePoints),
-    ));
+    _redo.add(_snapshot());
     _applySnapshot(_undo.removeLast());
   }
 
   void redo() {
     if (_redo.isEmpty) return;
-    _undo.add(_Snapshot(
-      adjust: _adjust,
-      beauty: _beauty,
-      filterId: _filterId,
-      rotation: _rotation,
-      cropFactor: _cropFactor,
-      layers: List<OverlayLayer>.from(_layers),
-      erasePoints: List<math.Point<double>>.from(_erasePoints),
-    ));
+    _undo.add(_snapshot());
     _applySnapshot(_redo.removeLast());
   }
+
+  _Snapshot _snapshot() => _Snapshot(
+        adjust: _adjust,
+        beauty: _beauty,
+        filterId: _filterId,
+        rotation: _rotation,
+        cropFactor: _cropFactor,
+        stretch: _stretch,
+        idSpecId: _idSpecId,
+        idBgId: _idBgId,
+        idLayout: _idLayout,
+        layers: List<OverlayLayer>.from(_layers),
+        erasePoints: List<math.Point<double>>.from(_erasePoints),
+      );
 
   void _applySnapshot(_Snapshot s) {
     _adjust = s.adjust;
@@ -210,6 +213,10 @@ class EditorState extends ChangeNotifier {
     _filterId = s.filterId;
     _rotation = s.rotation;
     _cropFactor = s.cropFactor;
+    _stretch = s.stretch;
+    _idSpecId = s.idSpecId;
+    _idBgId = s.idBgId;
+    _idLayout = s.idLayout;
     _layers
       ..clear()
       ..addAll(s.layers);
@@ -290,22 +297,73 @@ class EditorState extends ChangeNotifier {
     await _recompute();
   }
 
+  /// 旅行照一键美化：提亮 + 通透滤镜 + 轻锐化。
+  Future<void> applyTravelEnhance() async {
+    _pushUndo();
+    _adjust = const AdjustParams(
+      brightness: 5,
+      contrast: 8,
+      saturation: 14,
+      shadows: 10,
+      highlights: -4,
+      sharpness: 12,
+    );
+    _filterId = 'clear';
+    await _recompute();
+  }
+
+  /// 增身高 / 长腿。
+  Future<void> setStretch(double v) async {
+    _pushUndo();
+    _stretch = v.clamp(0.0, 100.0);
+    await _recompute();
+  }
+
+  /// 证件照规格（null = 不裁剪）。
+  Future<void> setIdSpec(String? id) async {
+    _pushUndo();
+    _idSpecId = id;
+    await _recompute();
+  }
+
+  /// 证件照底色（null = 不换底）。
+  Future<void> setIdBackground(String? id) async {
+    _pushUndo();
+    _idBgId = id;
+    await _recompute();
+  }
+
+  /// 是否导出 6 寸排版相纸。
+  void setIdLayout(bool v) {
+    _pushUndo();
+    _idLayout = v;
+    _notify();
+  }
+
   /// 重算预览。
   Future<void> _recompute() async {
     if (_previewBase == null) return;
     _busy = true;
     _notify();
     try {
-      final result = await compute<_RenderArgs, img.Image>(_render, _RenderArgs(
+      final spec = findIdSpec(_idSpecId);
+      final bg = findIdBackground(_idBgId);
+      var result = await compute<_RenderArgs, img.Image>(_render, _RenderArgs(
         bytes: img.encodeJpg(_previewBase!),
         adjust: _adjust,
         beauty: _beauty,
         filterId: _filterId,
         rotation: _rotation,
         cropFactor: _cropFactor,
+        stretch: _stretch,
+        aspect: spec?.aspect,
         erasePoints: List<math.Point<double>>.from(_erasePoints),
         face: _face,
       ));
+      if (bg != null) {
+        final replaced = await replaceBackground(result, bg.top, bg.bottom);
+        if (replaced != null) result = replaced;
+      }
       _result = result;
     } catch (e) {
       _error = e.toString();
@@ -315,18 +373,22 @@ class EditorState extends ChangeNotifier {
     }
   }
 
-  /// 导出全分辨率图像字节（含所有滤镜/调节/美颜，不含叠加图层）。
+  /// 导出全分辨率图像字节（含所有滤镜/调节/美颜/换底/证件照规格/排版）。
   Future<Uint8List?> export({int quality = 92}) async {
     if (_originalFull == null) return null;
     final fullFace = _face; // 关键点基于缩略图，按比例映射到原图
     try {
-      final out = await compute<_RenderArgs, img.Image>(_render, _RenderArgs(
+      final spec = findIdSpec(_idSpecId);
+      final bg = findIdBackground(_idBgId);
+      var out = await compute<_RenderArgs, img.Image>(_render, _RenderArgs(
         bytes: img.encodeJpg(_originalFull!, quality: 98),
         adjust: _adjust,
         beauty: _beauty,
         filterId: _filterId,
         rotation: _rotation,
         cropFactor: _cropFactor,
+        stretch: _stretch,
+        aspect: spec?.aspect,
         erasePoints: _erasePoints
             .map((p) => math.Point(
                   p.x * _originalFull!.width / _previewBase!.width,
@@ -337,6 +399,15 @@ class EditorState extends ChangeNotifier {
             ? null
             : _scaleFace(fullFace, _originalFull!.width / _previewBase!.width),
       ));
+      if (spec != null) out = resizeToSpec(out, spec);
+      if (bg != null) {
+        final replaced = await replaceBackground(out, bg.top, bg.bottom);
+        if (replaced != null) out = replaced;
+      }
+      if (_idLayout && spec != null) {
+        out = makePrintSheet(out);
+        return img.encodeJpg(out, quality: quality);
+      }
       final baseBytes = img.encodeJpg(out, quality: quality);
 
       // 把贴纸/文字图层烧录进导出图，保持与预览比例一致。
@@ -379,6 +450,10 @@ class _Snapshot {
   final String filterId;
   final int rotation;
   final double cropFactor;
+  final double stretch;
+  final String? idSpecId;
+  final String? idBgId;
+  final bool idLayout;
   final List<OverlayLayer> layers;
   final List<math.Point<double>> erasePoints;
   const _Snapshot({
@@ -387,6 +462,10 @@ class _Snapshot {
     required this.filterId,
     required this.rotation,
     required this.cropFactor,
+    required this.stretch,
+    required this.idSpecId,
+    required this.idBgId,
+    required this.idLayout,
     required this.layers,
     required this.erasePoints,
   });
@@ -399,6 +478,8 @@ class _RenderArgs {
   final String filterId;
   final int rotation;
   final double cropFactor;
+  final double stretch;
+  final double? aspect;
   final List<math.Point<double>> erasePoints;
   final FacePoints? face;
   const _RenderArgs({
@@ -408,6 +489,8 @@ class _RenderArgs {
     required this.filterId,
     required this.rotation,
     required this.cropFactor,
+    required this.stretch,
+    required this.aspect,
     required this.erasePoints,
     required this.face,
   });
@@ -415,8 +498,8 @@ class _RenderArgs {
 
 /// 在 isolate 中执行的渲染管线。
 img.Image _render(_RenderArgs a) {
-  img.Image? image = img.decodeImage(a.bytes);
-  if (image == null) throw Exception('decode failed');
+  img.Image image = img.decodeImage(a.bytes)!;
+  FacePoints? face = a.face;
 
   // 裁剪（居中）
   if (a.cropFactor < 1) {
@@ -431,19 +514,46 @@ img.Image _render(_RenderArgs a) {
   // 旋转
   if (a.rotation != 0) image = img.copyRotate(image, angle: a.rotation);
 
+  // 证件照比例裁剪（居中），同步平移人脸关键点
+  if (a.aspect != null) {
+    final w = image.width, h = image.height;
+    final cur = w / h;
+    int cw, ch;
+    if (cur > a.aspect!) {
+      ch = h;
+      cw = (h * a.aspect!).round();
+    } else {
+      cw = w;
+      ch = (w / a.aspect!).round();
+    }
+    final ox = (w - cw) ~/ 2, oy = (h - ch) ~/ 2;
+    if (cw != w || ch != h) {
+      image = img.copyCrop(image, x: ox, y: oy, width: cw, height: ch);
+      if (face != null) face = _shiftFace(face, -ox.toDouble(), -oy.toDouble());
+    }
+  }
+
   // 消除笔
   for (final p in a.erasePoints) {
     ImageEngine.erase(image, p, 20);
   }
 
   // 人像美颜
-  if (a.face != null) {
-    if (a.beauty.thinFace > 0) ImageEngine.thinFace(image, a.face!, a.beauty.thinFace);
-    if (a.beauty.eyeEnlarge > 0) ImageEngine.eyeEnlarge(image, a.face!, a.beauty.eyeEnlarge);
+  if (face != null) {
+    if (a.beauty.thinFace > 0) ImageEngine.thinFace(image, face, a.beauty.thinFace);
+    if (a.beauty.eyeEnlarge > 0) ImageEngine.eyeEnlarge(image, face, a.beauty.eyeEnlarge);
+    if (a.beauty.noseSlim > 0) ImageEngine.slimNose(image, face, a.beauty.noseSlim);
+    if (a.beauty.smooth > 0) ImageEngine.smoothSkin(image, a.beauty.smooth);
+  } else if (a.beauty.smooth > 0) {
+    ImageEngine.smoothSkin(image, a.beauty.smooth);
   }
-  if (a.beauty.smooth > 0) ImageEngine.smoothSkin(image, a.beauty.smooth);
   if (a.beauty.whiten > 0 || a.beauty.ruddy > 0) {
     ImageEngine.whiten(image, a.beauty.whiten, a.beauty.ruddy);
+  }
+
+  // 增身高/长腿
+  if (a.stretch > 0) {
+    image = ImageEngine.stretchHeight(image, a.stretch, face: face);
   }
 
   // 滤镜 + 调节
@@ -453,4 +563,18 @@ img.Image _render(_RenderArgs a) {
   if (a.adjust.sharpness > 0) ImageEngine.sharpen(image, a.adjust.sharpness);
 
   return image;
+}
+
+FacePoints _shiftFace(FacePoints f, double dx, double dy) {
+  math.Point<double>? s(math.Point<double>? p) =>
+      p == null ? null : math.Point(p.x + dx, p.y + dy);
+  return FacePoints(
+    leftEye: s(f.leftEye),
+    rightEye: s(f.rightEye),
+    leftCheek: s(f.leftCheek),
+    rightCheek: s(f.rightCheek),
+    nose: s(f.nose),
+    mouth: s(f.mouth),
+    width: f.width,
+  );
 }

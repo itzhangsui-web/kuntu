@@ -57,6 +57,14 @@ class BeautyPanel extends StatelessWidget {
             label: '大眼', value: b.eyeEnlarge, min: 0, max: 100,
             onChanged: (v) => state.setBeauty(b.copyWith(eyeEnlarge: v)),
           ),
+          SliderTile(
+            label: '瘦鼻', value: b.noseSlim, min: 0, max: 100,
+            onChanged: (v) => state.setBeauty(b.copyWith(noseSlim: v)),
+          ),
+          SliderTile(
+            label: '长腿增高', value: state.stretch, min: 0, max: 100,
+            onChanged: (v) => state.setStretch(v),
+          ),
         ],
       ),
     );

@@ -121,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                '人像美颜 · 滤镜 · 调节 · 贴纸 · 文字 · 消除',
+                '证件照 · 人像美颜 · 长腿增高 · 滤镜调色 · 消除',
                 style: TextStyle(color: Colors.white54, fontSize: 13),
               ),
               const Spacer(),

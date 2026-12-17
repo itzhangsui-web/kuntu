@@ -36,6 +36,11 @@ const List<FilterPreset> kFilters = [
   FilterPreset(id: 'vivid', name: '鲜艳', saturation: 0.35, contrast: 0.16, brightness: 0.03),
   FilterPreset(id: 'soft', name: '柔光', brightness: 0.08, contrast: -0.1, warmth: 0.08, fade: 0.1),
   FilterPreset(id: 'night', name: '夜景', brightness: -0.06, contrast: 0.22, saturation: -0.05, shadows: -0.12),
+  FilterPreset(id: 'island', name: '海岛', brightness: 0.07, contrast: 0.07, saturation: 0.22, highlights: 0.08, shadows: 0.06),
+  FilterPreset(id: 'sunset', name: '落日', warmth: 0.34, saturation: 0.16, contrast: 0.08, shadows: -0.04),
+  FilterPreset(id: 'forest', name: '森系', brightness: 0.04, contrast: 0.06, warmth: -0.12, saturation: -0.04, shadows: 0.08, fade: 0.08),
+  FilterPreset(id: 'snow', name: '雪景', brightness: 0.1, contrast: 0.06, warmth: -0.2, saturation: 0.05),
+  FilterPreset(id: 'japan', name: '日系', brightness: 0.1, contrast: -0.08, saturation: -0.12, warmth: 0.1, fade: 0.12),
 ];
 
 FilterPreset? findFilter(String id) {
