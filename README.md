@@ -39,7 +39,7 @@ lib/
 - 依赖解析（`flutter pub get`）
 - 静态分析（`flutter analyze`）：0 error / 0 warning
 - 单元测试（`flutter test`）：通过
-- iOS 工程配置：`Podfile`、Info.plist 权限、中文应用名
+- iOS 工程配置：全插件走 Swift Package Manager（无 Podfile）、Info.plist 权限、中文应用名
 - CI 工作流（未签名 + 签名两条）+ IPA 打包脚本（shell 语法已校验）
 - `ExportOptions` 双模板（App Store / Ad Hoc）
 
@@ -155,9 +155,8 @@ GitHub Actions (macos-latest, 免费)
 | `.github/workflows/ios-signed-ipa.yml` | 签名 IPA 工作流；导入 p12 + 描述文件，产出 app-store / ad-hoc IPA |
 | `ios/ExportOptions-AppStore.plist` / `ExportOptions-AdHoc.plist` | 导出选项模板 |
 | `scripts/package_unsigned_ipa.sh` | 把 `Runner.app` 封装为 `Payload/Runner.app` 未签名 IPA，保留符号链接与可执行权限 |
-| `ios/Podfile` | CocoaPods 兜底，锁定 iOS 15.0 并关闭签名 |
 
-`google_mlkit_face_detection` 1.0.3 走 Swift Package Manager（从 GitHub 拉 `google-mlkit-swiftpm`），所以工作流里执行了 `flutter config --enable-swift-package-manager`，CI 需联网。
+`google_mlkit_face_detection` 1.0.3 走 Swift Package Manager（从 GitHub 拉 `google-mlkit-swiftpm`），所以工作流里执行了 `flutter config --enable-swift-package-manager`，CI 需联网。所有插件均为 Swift Package，工程内不保留 `Podfile`（保留会导致 CocoaPods 与 SPM 混用报 sandbox 不同步）。
 
 ## 备选路径：在 Mac 上编译 / 运行 / 上架
 
