@@ -1,0 +1,48 @@
+# Codemagic 云端 macOS 构建：产出未签名 IPA，下载后用 Sideloadly 签名安装。
+# 用法：codemagic.io 用 GitHub 登录 → Add application → 选 kuntu 仓库 → 自动读取本文件 → Start new build。
+workflows:
+  ios-unsigned-ipa:
+    name: Build unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+
+    environment:
+      flutter: stable
+      xcode: latest
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+
+    scripts:
+      # google_mlkit_face_detection 走 Swift Package Manager，必须开启
+      - name: Enable Swift Package Manager
+        script: flutter config --enable-swift-package-manager
+
+      - name: Toolchain info
+        script: |
+          xcodebuild -version
+          flutter --version
+
+      - name: Get dependencies
+        script: flutter pub get
+
+      - name: Analyze and test
+        script: |
+          flutter analyze
+          flutter test
+
+      - name: Build unsigned iOS app
+        script: flutter build ios --release --no-codesign
+
+      - name: Verify arm64
+        script: xcrun lipo build/ios/iphoneos/Runner.app/Runner -verify_arch arm64
+
+      - name: Package unsigned IPA
+        script: bash scripts/package_unsigned_ipa.sh
+
+    artifacts:
+      - build/ios/ipa/*.ipa
