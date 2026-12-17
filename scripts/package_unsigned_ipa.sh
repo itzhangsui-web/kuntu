@@ -38,7 +38,9 @@ rm -f "$IPA"
 (cd "$STAGE" && zip -qry "$ROOT/$IPA" Payload)
 
 [ -f "$IPA" ] || fail "IPA 生成失败"
-unzip -l "$IPA" | grep -q "Payload/Runner.app/Runner" || fail "IPA 结构异常"
+# 先落盘再 grep：pipefail 下 `unzip -l | grep -q` 会因 SIGPIPE 误报失败
+unzip -l "$IPA" > "$STAGE/list.txt"
+grep -q "Payload/Runner.app/Runner" "$STAGE/list.txt" || fail "IPA 结构异常"
 
 echo "已生成: $IPA"
 echo "大小: $(du -h "$IPA" | cut -f1)"
