@@ -164,10 +164,8 @@ class EditorState extends ChangeNotifier {
 
   Future<void> _detectFace() async {
     try {
-      final base = _previewBase!;
-      final raw = base.getBytes(order: img.ChannelOrder.bgra, alpha: 255);
       final service = FaceDetectorService();
-      _face = await service.detect(raw, base.width, base.height);
+      _face = await service.detect(_previewBase!);
       service.dispose();
     } catch (_) {
       _face = null;

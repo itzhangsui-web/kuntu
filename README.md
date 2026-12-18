@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **人像**：一键美颜、磨皮、美白、红润、瘦脸、大眼、瘦鼻（基于 Google ML Kit 人脸关键点）
+- **人像**：一键美颜、磨皮、美白、红润、瘦脸、大眼、瘦鼻（纯 Dart 本地人脸关键点估计，无原生 SDK）
 - **塑形**：长腿增高（下半身纵向拉伸，头部不变形）
 - **证件照**：人像抠图换底色（白/蓝/红/灰/浅蓝/渐变蓝）、7 种规格裁剪（一寸~二寸、护照、美签）、6 寸相纸排版导出
 - **滤镜**：清透/暖阳/冷调/胶片/黑白/复古/鲜艳/柔光/夜景/海岛/落日/森系/雪景/日系，含「旅行照一键美化」
@@ -22,8 +22,8 @@ lib/
   core/
     image_engine.dart     # 图像处理（调节/锐化/磨皮/美白/瘦脸/大眼/瘦鼻/消除/长腿增高）
     filter_presets.dart   # 滤镜预设与矩阵
-    face_detector.dart    # ML Kit 人脸关键点封装
-    segmentation.dart     # ML Kit 人像前景分割封装
+    face_detector.dart    # 纯 Dart 人脸关键点估计（肤色连通域）
+    segmentation.dart     # 纯 Dart 人像前景分割（证件照换底）
     id_photo.dart         # 证件照：规格/底色/换底合成/规格裁剪/6 寸排版
   models/
     editor_state.dart     # 状态管理 + isolate 渲染管线 + 导出
@@ -39,7 +39,8 @@ lib/
 - 依赖解析（`flutter pub get`）
 - 静态分析（`flutter analyze`）：0 error / 0 warning
 - 单元测试（`flutter test`）：通过
-- iOS 工程配置：全插件走 Swift Package Manager（无 Podfile）、Info.plist 权限、中文应用名
+- iOS 工程配置：无 Podfile、Info.plist 权限、中文应用名、原创 AppIcon/启动图（`dart run scripts/gen_icon.dart` 重生成）
+- 已移除全部 Google ML Kit 原生依赖（原 SPM framework 在侧载重签后 dyld 加载失败导致闪退），人脸关键点与前景分割改为纯 Dart 实现
 - CI 工作流（未签名 + 签名两条）+ IPA 打包脚本（shell 语法已校验）
 - `ExportOptions` 双模板（App Store / Ad Hoc）
 
@@ -151,12 +152,12 @@ GitHub Actions (macos-latest, 免费)
 
 | 文件 | 作用 |
 |---|---|
-| `.github/workflows/ios-unsigned-ipa.yml` | 未签名 IPA 工作流；启用 SPM、编译、校验 arm64、上传 artifact |
+| `.github/workflows/ios-unsigned-ipa.yml` | 未签名 IPA 工作流；编译、校验 arm64、上传 artifact |
 | `.github/workflows/ios-signed-ipa.yml` | 签名 IPA 工作流；导入 p12 + 描述文件，产出 app-store / ad-hoc IPA |
 | `ios/ExportOptions-AppStore.plist` / `ExportOptions-AdHoc.plist` | 导出选项模板 |
 | `scripts/package_unsigned_ipa.sh` | 把 `Runner.app` 封装为 `Payload/Runner.app` 未签名 IPA，保留符号链接与可执行权限 |
 
-`google_mlkit_face_detection` 1.0.3 走 Swift Package Manager（从 GitHub 拉 `google-mlkit-swiftpm`），所以工作流里执行了 `flutter config --enable-swift-package-manager`，CI 需联网。所有插件均为 Swift Package，工程内不保留 `Podfile`（保留会导致 CocoaPods 与 SPM 混用报 sandbox 不同步）。
+此前 `google_mlkit_*` 走 Swift Package Manager 引入二进制 framework，在未签名 IPA + Sideloadly 重签链路上因 framework 签名/嵌入失效导致启动闪退，现已全部移除，人脸关键点与前景分割改为纯 Dart 实现。工程内不保留 `Podfile`。CI 首次构建需联网拉 Dart/Flutter 依赖。
 
 ## 备选路径：在 Mac 上编译 / 运行 / 上架
 
@@ -209,11 +210,11 @@ flutter build ipa --release
 1. App Store Connect 创建 App（Bundle ID 与工程一致）
 2. Xcode：`Product → Archive` → `Distribute App` → `App Store Connect` → Upload
 3. 填写截图、描述、隐私政策，提交审核
-4. App Privacy 中如实申报相册/相机与 ML Kit 数据使用
+4. App Privacy 中如实申报相册/相机使用（无第三方 SDK、无数据上传）
 
 ## 注意事项
 
-- **ML Kit 依赖**：首次 `flutter run` 自动下载 Google ML Kit iOS 框架，需联网。
+- **纯本地**：无 ML Kit 等原生 SDK，无数据上传；人脸关键点/前景分割为启发式算法，极端角度或复杂背景精度有限。
 - **性能**：磨皮/瘦脸为 CPU 像素运算，超大图（>4000px）导出稍慢，属正常。
 - **消除笔**：邻域纹理填充，适合小面积瑕疵；大面积效果有限，后续可接入 AI inpainting。
 - **贴纸/文字导出**：已通过 `core/overlay_compositor.dart` 将图层按预览比例烧录进导出图（输出 PNG）。
